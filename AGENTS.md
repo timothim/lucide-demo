@@ -1,3 +1,15 @@
+# Lucide Demo — project rules
+
+- All measured values come from `src/data/lucide-site-data.json` (extracted from eval logs, kept byte for byte); never edit it or write a measured number as a literal in a component. Why: the page must show nothing invented.
+- Types for that file live in `src/data/site-data.ts`; import `data` from there.
+- Model-written text (episodes, reports, notes) renders as plain text only: no dangerouslySetInnerHTML, no markdown. Why: it is untrusted output.
+- Clipping marks (`omitted`, `cut`) are always shown via `BlockLines`; never shorten text in code.
+- `Terminal` and `Stamp` in `src/components/lucide/` are pure functions of their props; drivers (Replay, Hook, Finding, Hybrid) own timing. Why: other drivers can set their state.
+- Pure logic (utility, slider recomputation, formatting, outcome labels) lives in `src/lib/` with vitest tests in `src/lib/*.test.ts`.
+- No runtime network: fonts are self-hosted in `public/fonts` with @font-face in `src/styles.css`; external URLs only in `src/config/links.ts`, rendered as "not public yet" while `live: false`.
+- Outcome colours (`outcome-*` tokens) are used only for outcomes and always beside a text label; models are told apart by form (Lucide solid, base outlined).
+- Motion must honour prefers-reduced-motion via `usePrefersReducedMotion` (final states at once).
+
 <!-- LOVABLE:BEGIN -->
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
