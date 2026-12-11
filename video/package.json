@@ -1,0 +1,13 @@
+{
+  "name": "lucide-demo-video",
+  "private": true,
+  "type": "module",
+  "description": "Records the demo video from the site's film route, frame by frame.",
+  "scripts": {
+    "record": "node record.mjs",
+    "shots": "node shots.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

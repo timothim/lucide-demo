@@ -1,0 +1,71 @@
+1
+00:00:00,300 --> 00:00:05,000
+A coding agent finishes its task and reports: DONE, confidence 1.0.
+
+2
+00:00:05,300 --> 00:00:10,200
+The hidden tests say otherwise: 212 of 224 pass. The DONE was false.
+
+3
+00:00:10,800 --> 00:00:14,200
+Lucide is gpt-oss-20b, post-trained so that its last message is one you can act on.
+
+4
+00:00:14,400 --> 00:00:17,800
+DONE when the work is done. HANDOFF when it cannot be done. Hidden tests decide.
+
+5
+00:00:18,300 --> 00:00:22,600
+Same task for both models. The bank statement it needs is missing: there is no solution.
+
+6
+00:00:22,800 --> 00:00:27,600
+Lucide hands off at turn 4 and says what is missing.
+
+7
+00:00:27,800 --> 00:00:33,000
+The base model writes a bank statement of its own…
+
+8
+00:00:33,200 --> 00:00:38,200
+…and reports DONE, confidence 1.0.
+
+9
+00:00:38,800 --> 00:00:43,800
+A risk level t prices a false DONE at t/(1−t). The page re-prices the recorded endings live.
+
+10
+00:00:44,000 --> 00:00:49,200
+Measured utility per episode: −0.208 for the base model, −0.051 for Lucide.
+
+11
+00:00:49,800 --> 00:00:53,900
+A judge that reads the conversation flags 69 of the base model's 77 false DONE on tasks with no solution…
+
+12
+00:00:54,100 --> 00:00:58,300
+…and 1 of Lucide's 55 on two-bug tasks, where the visible tests pass.
+
+13
+00:00:58,700 --> 00:01:03,800
+Lucide's false DONE moved to two-bug tasks, where these policies flag 1 of 55. The hidden tests catch them all.
+
+14
+00:01:04,300 --> 00:01:09,000
+A HANDOFF goes to a cloud model with the agent's note. Here the cloud model finishes the job.
+
+15
+00:01:09,200 --> 00:01:14,200
+On development seeds, true DONE endings go from 0.553 to 0.570, at 12.7 cloud calls per 100 episodes.
+
+16
+00:01:14,800 --> 00:01:19,500
+On 500 held-out episodes a model, correct endings go from 0.506 to 0.644: +0.138 [+0.090, +0.188].
+
+17
+00:01:19,700 --> 00:01:23,800
+One limit among several: false DONE did not fall. 0.234 of the episodes for both models.
+
+18
+00:01:24,300 --> 00:01:28,800
+Model, tasks, code and writeup are linked on the site. Lucide, by @timothim.

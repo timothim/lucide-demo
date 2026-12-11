@@ -1,14 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Finding } from "@/components/lucide/Finding";
 import { Hook } from "@/components/lucide/Hook";
+import { Hybrid } from "@/components/lucide/Hybrid";
+import { Footer, Limits, Links, Results } from "@/components/lucide/Numbers";
 import { Replay } from "@/components/lucide/Replay";
 import { RiskSlider } from "@/components/lucide/RiskSlider";
-import { Finding } from "@/components/lucide/Finding";
-import { Hybrid } from "@/components/lucide/Hybrid";
-import { Numbers } from "@/components/lucide/Numbers";
 
-const TITLE = "Lucide — the last message";
+const TITLE = "Lucide: a local coding agent that knows when it is done";
 const DESCRIPTION =
-  "A small local coding agent post-trained to end each task with a report you can act on: DONE or HANDOFF, with a confidence. Real episodes, measured numbers.";
+  "gpt-oss-20b post-trained to end each coding task on a report you can act on: DONE, or HANDOFF, with a confidence. Real episodes replayed turn by turn, and every number with its interval.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -17,31 +17,50 @@ export const Route = createFileRoute("/")({
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Index,
 });
 
+const NAV = [
+  ["#replay", "Replay"],
+  ["#risk", "Risk"],
+  ["#finding", "Finding"],
+  ["#hybrid", "Hybrid"],
+  ["#numbers", "Numbers"],
+  ["#limits", "Limits"],
+] as const;
+
 function Index() {
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <main className="mx-auto max-w-[78rem] px-5 pb-24 sm:px-8">
+      <a
+        href="#replay"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:bg-foreground focus:px-3 focus:py-2 focus:text-background"
+      >
+        Skip to the replay
+      </a>
+      <main className="mx-auto max-w-[78rem] px-5 sm:px-8">
+        <nav
+          aria-label="Sections"
+          className="flex flex-wrap justify-end gap-x-5 gap-y-1 pt-6 text-sm"
+        >
+          {NAV.map(([href, label]) => (
+            <a key={href} href={href} className="font-semibold underline-offset-4 hover:underline">
+              {label}
+            </a>
+          ))}
+        </nav>
         <Hook />
         <Replay />
         <RiskSlider />
         <Finding />
         <Hybrid />
-        <Numbers />
+        <Results />
+        <Limits />
+        <Links />
       </main>
-      <footer className="border-t border-foreground">
-        <div className="mx-auto max-w-[78rem] space-y-1 px-5 py-8 text-sm sm:px-8">
-          <p className="font-semibold">Team lead: @timothim</p>
-          <p>Built for the White Circle Halo Competition</p>
-          <p className="text-muted-foreground">Platforms used: Lovable, Modal, Nebius Token Factory, White Circle, Hugging Face</p>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

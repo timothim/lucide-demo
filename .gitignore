@@ -30,3 +30,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# The recorder: its dependencies and what it writes (the .srt is kept)
+video/node_modules
+video/package-lock.json
+video/*.mp4
+video/page-text.txt
+video/stills
+video/record.log

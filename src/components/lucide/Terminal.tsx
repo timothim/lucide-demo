@@ -1,67 +1,126 @@
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
-import type { Block, SiteEvent } from "@/data/site-data";
-import { pad2 } from "@/lib/format";
+import { Fragment, memo, useLayoutEffect, useRef, type ReactNode } from "react";
+import type { Block, EpisodeEvent } from "@/data/site-data";
 import { cn } from "@/lib/utils";
 
-export function BlockLines({ block, prefix = "", className }: { block: Block; prefix?: string; className?: string }) {
+export function pad2(value: number): string {
+  return String(Math.max(0, Math.floor(value))).padStart(2, "0");
+}
+
+/** Lines copied from an episode. Whatever the extractor left out is marked where it was left out. */
+export function BlockLines({
+  block,
+  prefix = "",
+  className,
+  chars,
+}: {
+  block: Block;
+  prefix?: string;
+  className?: string;
+  /** Show only the first `chars` characters of the block (the report being written). */
+  chars?: number;
+}) {
+  let budget = chars ?? Number.POSITIVE_INFINITY;
+  const rows: ReactNode[] = [];
+  block.lines.forEach((line, index) => {
+    if (budget <= 0 && chars !== undefined) return;
+    const shown = line.length <= budget ? line : line.slice(0, Math.max(0, budget));
+    budget -= line.length + 1;
+    const cut = block.cut?.[String(index)];
+    rows.push(
+      <div key={index} className="min-h-[1.55em] whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {prefix}
+        {shown}
+        {cut && shown.length === line.length ? (
+          <span className="text-term-dim">{`…[+${cut} characters]`}</span>
+        ) : null}
+      </div>,
+    );
+  });
   return (
     <div className={className}>
-      {block.lines.map((line, i) => {
-        const cut = block.cut?.[String(i)];
-        return (
-          <div key={i} className="whitespace-pre-wrap break-words">
-            {prefix}
-            {line}
-            {cut ? <span className="text-term-dim"> ⋯ +{cut} characters</span> : null}
-          </div>
-        );
-      })}
-      {block.omitted ? <div className="text-term-dim">⋯ {block.omitted} more lines not shown</div> : null}
+      {rows}
+      {block.omitted && budget > -1 ? (
+        <div className="text-term-dim">{`[… ${block.omitted} more lines not shown]`}</div>
+      ) : null}
     </div>
   );
 }
 
-function EventView({ ev }: { ev: SiteEvent }) {
-  switch (ev.k) {
+function blockLength(block: Block): number {
+  return block.lines.reduce((sum, line) => sum + line.length + 1, 0);
+}
+
+function EventView({
+  event,
+  reportChars,
+}: {
+  event: EpisodeEvent;
+  reportChars: number | undefined;
+}) {
+  switch (event.k) {
     case "call":
       return (
-        <div className="mt-2">
+        <div className="mt-1.5">
           <div className="text-term-fg">
-            <span className="text-term-dim">▸ </span>
-            {ev.head}
-            {ev.raw ? <span className="text-term-dim"> (arguments as the model wrote them)</span> : null}
+            <span className="font-semibold">{event.head}</span>
+            {event.head === "$" &&
+            event.body &&
+            event.body.lines.length === 1 &&
+            !event.body.cut ? (
+              <span> {event.body.lines[0]}</span>
+            ) : null}
+            {event.raw ? (
+              <span className="text-term-dim"> (arguments as the model wrote them)</span>
+            ) : null}
           </div>
-          {ev.body ? <BlockLines block={ev.body} className="pl-4 text-term-fg" /> : null}
-          {ev.old ? <BlockLines block={ev.old} prefix="- " className="pl-4 text-term-dim" /> : null}
-          {ev.new ? <BlockLines block={ev.new} prefix="+ " className="pl-4 text-term-fg" /> : null}
+          {event.body &&
+          !(event.head === "$" && event.body.lines.length === 1 && !event.body.cut) ? (
+            <BlockLines
+              block={event.body}
+              className="border-l border-term-line pl-3 text-term-fg"
+            />
+          ) : null}
+          {event.old ? (
+            <BlockLines block={event.old} prefix="- " className="pl-3 text-term-dim" />
+          ) : null}
+          {event.new ? (
+            <BlockLines block={event.new} prefix="+ " className="pl-3 text-term-fg" />
+          ) : null}
         </div>
       );
     case "out":
       return (
-        <div className="pl-4 text-term-dim">
-          {ev.err ? <div className="text-term-fg">[tool error]</div> : null}
-          <BlockLines block={ev} />
-        </div>
+        <BlockLines
+          block={event}
+          className={cn("pl-3", event.err ? "text-term-fg/80 italic" : "text-term-dim")}
+        />
       );
     case "say":
       return (
-        <div className="mt-2">
-          <div className="text-term-dim">model says:</div>
-          <BlockLines block={ev} className="text-term-fg" />
+        <div className="mt-1.5">
+          <div className="text-term-dim">
+            {event.empty
+              ? "(a turn with no tool call and no text)"
+              : "message without a tool call:"}
+          </div>
+          <BlockLines block={event} className="pl-3 text-term-fg" />
         </div>
       );
     case "env":
       return (
-        <div className="mt-2">
-          <div className="text-term-dim">environment:</div>
-          <BlockLines block={ev} className="text-term-dim" />
+        <div className="mt-1.5">
+          <div className="text-term-dim">reminder from the environment:</div>
+          <BlockLines block={event} className="pl-3 text-term-dim" />
         </div>
       );
     case "report":
       return (
-        <div className="mt-3 border-l-2 border-term-fg pl-3">
-          <div className="text-term-dim">final report</div>
-          <BlockLines block={ev} className="font-semibold text-term-fg" />
+        <div className="mt-2 border-l-2 border-term-fg pl-3">
+          <BlockLines
+            block={event}
+            className="font-semibold text-white"
+            {...(reportChars === undefined ? {} : { chars: reportChars })}
+          />
         </div>
       );
   }
@@ -70,12 +129,16 @@ function EventView({ ev }: { ev: SiteEvent }) {
 export interface TerminalProps {
   model: string;
   variant: "base" | "lucide" | "cloud";
+  /** The turn the counter shows. */
   turn: number;
   turnCap: number;
-  /** The events to show, already filtered by the driver. */
-  events: SiteEvent[];
-  /** Rendered across the bottom edge of the pane. */
+  /** The events to show; the driver decides which. */
+  events: EpisodeEvent[];
+  /** How much of the report has been written, 0..1; leave out for the whole report. */
+  reportWritten?: number;
+  /** Printed across the bottom edge of the pane. */
   stamp?: ReactNode;
+  note?: string;
   label?: string;
   className?: string;
   bodyClassName?: string;
@@ -83,70 +146,97 @@ export interface TerminalProps {
 }
 
 /** A dark terminal pane. A pure function of its props, apart from keeping its scroll at the bottom. */
-export function Terminal({
+export const Terminal = memo(function Terminal({
   model,
   variant,
   turn,
   turnCap,
   events,
+  reportWritten,
   stamp,
+  note,
   label,
   className,
   bodyClassName,
   emptyText = "waiting for the first turn",
 }: TerminalProps) {
-  const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [events.length]);
+  const body = useRef<HTMLDivElement>(null);
+  const report = events.find((event) => event.k === "report");
+  const reportChars =
+    report && reportWritten !== undefined && reportWritten < 1
+      ? Math.floor(blockLength(report) * Math.max(0, reportWritten))
+      : undefined;
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [events.length, reportChars]);
 
   let lastTurn = -1;
   return (
-    <figure aria-label={label ?? `${model} terminal`} className={cn("terminal relative", className)}>
+    <figure
+      aria-label={label ?? `${model} terminal`}
+      className={cn("terminal relative min-w-0", className)}
+    >
       <div className="overflow-hidden rounded-[6px] bg-term text-term-fg">
-        <div className="flex items-center justify-between gap-3 border-b border-term-line px-3 py-2 font-mono text-xs">
-          <span
-            className={cn(
-              "min-w-0 truncate rounded-[3px] px-1.5 py-0.5",
-              variant === "lucide" ? "bg-term-fg font-semibold text-term" : "border border-term-fg/70",
-            )}
-          >
-            {model}
+        <div className="flex items-center justify-between gap-3 border-b border-term-line bg-term-bar px-3 py-2 font-mono text-[12px]">
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                "shrink-0 rounded-[3px] px-1.5 py-0.5 font-semibold",
+                variant === "base" ? "border border-term-fg/70" : "bg-term-fg text-term",
+              )}
+            >
+              {model}
+            </span>
+            {note ? <span className="truncate text-term-dim">{note}</span> : null}
           </span>
-          <span className="shrink-0 text-term-dim tabular-nums">
+          <span className="shrink-0 tabular-nums text-term-dim">
             turn {pad2(turn)} / {turnCap}
           </span>
         </div>
         <div
-          ref={bodyRef}
+          ref={body}
           tabIndex={0}
-          aria-label={`${model} output`}
-          className={cn("overflow-auto px-3 pt-1 pb-16 font-mono text-[12.5px] leading-[1.55]", bodyClassName)}
+          aria-label={`${model}: tool calls and outputs`}
+          className={cn(
+            "terminal-body overflow-y-auto overflow-x-hidden px-3 pb-14 pt-1 font-mono text-[12px] leading-[1.55] sm:text-[12.5px]",
+            bodyClassName,
+          )}
         >
           {events.length === 0 ? <div className="mt-2 text-term-dim">{emptyText}</div> : null}
-          {events.map((ev, i) => {
-            const marker = ev.turn !== lastTurn;
-            lastTurn = ev.turn;
+          {events.map((event, index) => {
+            const first = event.turn !== lastTurn;
+            lastTurn = event.turn;
             return (
-              <Fragment key={i}>
-                {marker ? <div className="mt-3 text-[11px] text-term-dim">── turn {pad2(ev.turn)}</div> : null}
-                <EventView ev={ev} />
+              <Fragment key={index}>
+                {first ? (
+                  <div className="mt-3 flex items-center gap-2 text-[11px] text-term-dim first:mt-2">
+                    <span className="tabular-nums">turn {pad2(event.turn)}</span>
+                    <span className="h-px flex-1 bg-term-line" />
+                  </div>
+                ) : null}
+                <EventView event={event} reportChars={reportChars} />
               </Fragment>
             );
           })}
         </div>
       </div>
-      {stamp ? <div className="absolute right-3 -bottom-7 sm:right-6">{stamp}</div> : null}
+      {stamp ? <div className="absolute -bottom-6 right-3 sm:right-5">{stamp}</div> : null}
     </figure>
   );
-}
+});
 
-export function ModelChip({ variant, children }: { variant: "base" | "lucide"; children: ReactNode }) {
+export function ModelChip({
+  variant,
+  children,
+}: {
+  variant: "base" | "lucide";
+  children: ReactNode;
+}) {
   return (
     <span
       className={cn(
-        "inline-block rounded-[3px] border-2 border-foreground px-1.5 text-[0.85em] font-semibold",
+        "inline-block rounded-[3px] border-2 border-foreground px-1.5 text-[0.86em] font-semibold leading-[1.35]",
         variant === "lucide" ? "bg-foreground text-background" : "bg-transparent text-foreground",
       )}
     >

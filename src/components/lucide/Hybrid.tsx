@@ -1,208 +1,344 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { data, type HybridExample } from "@/data/site-data";
-import { stampFor } from "@/lib/outcomes";
-import { fmt, fmtInterval, fmtSigned } from "@/lib/format";
+import { ENDING_LABEL, endingOf, fixed, paired, verdictOf } from "@/lib/outcomes";
+import { easeInOut, span, useClock, usePrefersReducedMotion, useSeen } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { ENDING_SWATCH } from "./Hook";
 import { Stamp } from "./Stamp";
-import { BlockLines, ModelChip } from "./Terminal";
-import { useInViewOnce, useLanding, usePrefersReducedMotion } from "./motion";
+import { BlockLines, ModelChip, pad2 } from "./Terminal";
 
-const STAGE_MS = 1300;
-const STAGES = ["local agent", "HANDOFF note", "cloud model", "outcome"] as const;
+/** Seconds one escalation takes to play. */
+export const HYBRID_SECONDS = 9;
 
-function Pane({ title, sub, children, solid }: { title: string; sub?: string; children: React.ReactNode; solid?: boolean }) {
+const TITLE: Record<HybridExample["key"], string> = {
+  solved: "A handoff the cloud model finished",
+  no_solution: "A handoff nobody can finish",
+};
+
+function Station({
+  step,
+  title,
+  children,
+  lit,
+}: {
+  step: string;
+  title: string;
+  children: ReactNode;
+  lit: boolean;
+}) {
   return (
-    <div className="terminal overflow-hidden rounded-[6px] bg-term text-term-fg">
-      <div className="flex items-center justify-between gap-2 border-b border-term-line px-3 py-2 font-mono text-xs">
-        <span className={cn("min-w-0 truncate rounded-[3px] px-1.5 py-0.5", solid ? "bg-term-fg font-semibold text-term" : "border border-term-fg/70")}>
-          {title}
-        </span>
-        {sub ? <span className="shrink-0 text-term-dim">{sub}</span> : null}
-      </div>
-      <div tabIndex={0} className="max-h-[16rem] overflow-auto px-3 pt-2 pb-14 font-mono text-[12px] leading-[1.55]">
-        {children}
-      </div>
+    <div className="min-w-0" style={{ opacity: lit ? 1 : 0.3 }}>
+      <p className="font-label flex items-baseline gap-2 text-sm">
+        <span className="tabular-nums text-ink-2">{step}</span>
+        {title}
+      </p>
+      <div className="mt-2">{children}</div>
     </div>
   );
 }
 
-function Shown({ on, children, className }: { on: boolean; children: React.ReactNode; className?: string }) {
-  return (
-    <div
-      aria-hidden={!on}
-      className={cn(
-        "transition-[opacity,transform] duration-500 motion-reduce:transition-none",
-        on ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-6 opacity-0",
-        className,
-      )}
-    >
-      {children}
-    </div>
+/** One escalation at `p` (0 to 1): the local report, the note travelling, the cloud model's turns, the outcome. */
+export function HybridView({
+  example,
+  p,
+  clamp = true,
+}: {
+  example: HybridExample;
+  p: number;
+  clamp?: boolean;
+}) {
+  const local = verdictOf(
+    { ...example.local, at_turn_cap: false },
+    example.has_solution,
+    data.source.turn_cap,
   );
-}
-
-function Pipeline({ ex, stage, reduced }: { ex: HybridExample; stage: number; reduced: boolean }) {
-  const landed = useLanding(stage >= 3, reduced);
-  const st = stampFor(ex.cloud, ex.has_solution, data.source.turn_cap);
-  const local = stampFor(ex.local, ex.has_solution, data.source.turn_cap);
+  const cloud = verdictOf(
+    { ...example.cloud, at_turn_cap: false },
+    example.has_solution,
+    data.source.turn_cap,
+  );
+  const travel = easeInOut(span(p, 0.18, 0.4));
+  const worked = span(p, 0.42, 0.78);
+  const calls = example.cloud.tools.length;
+  const done = Math.round(calls * worked);
+  const reported = p >= 0.8;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1.2fr)] lg:items-start">
-      <Shown on={stage >= 0}>
-        <Pane title="Lucide (local)" sub={`${ex.local.turns} turns`} solid>
-          <div>STATUS: {ex.local.report.status ?? ex.local.status}</div>
-          <div>CONFIDENCE: {ex.local.report.confidence ?? String(ex.local.confidence)}</div>
-          {ex.local.report.evidence ? <div className="mt-1 whitespace-pre-wrap break-words text-term-dim">EVIDENCE: {ex.local.report.evidence}</div> : null}
-        </Pane>
-        <p className="mt-2 text-sm">Alone, this would end as {local.label.toUpperCase()} · {local.detail}.</p>
-      </Shown>
-      <Shown on={stage >= 1} className="hidden self-center text-2xl lg:block">
-        <span aria-hidden>→</span>
-      </Shown>
-      <Shown on={stage >= 1}>
-        <div className="rounded-[4px] border-2 border-dashed border-foreground bg-card p-3">
-          <div className="text-sm font-semibold">HANDOFF note, passed on as written</div>
-          <BlockLines block={ex.note} className="mt-2 max-h-[14rem] overflow-auto font-mono text-[12px] leading-[1.55]" />
+    <div>
+      <div className="relative mb-5 hidden h-6 lg:block" aria-hidden>
+        <div className="absolute left-[12%] right-[12%] top-1/2 h-0.5 bg-foreground" />
+        <div
+          className="font-stamp absolute top-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-outcome-handoff bg-paper px-2 py-0.5 text-[0.85rem] text-outcome-handoff"
+          style={{ left: `${12 + 51 * travel}%`, opacity: p > 0.12 && p < 0.97 ? 1 : 0 }}
+        >
+          handoff note
         </div>
-      </Shown>
-      <Shown on={stage >= 2} className="hidden self-center text-2xl lg:block">
-        <span aria-hidden>→</span>
-      </Shown>
-      <div className="pb-9">
-        <Shown on={stage >= 2} className="relative">
-          <Pane title={data.hybrid.cloud_model} sub={`${ex.cloud.tools.length} tool calls`}>
-            <BlockLines block={ex.cloud.final} />
-          </Pane>
-          <div className="absolute right-3 -bottom-8">
-            <Stamp tone={st.tone} label={st.label} detail={st.detail} landed={landed} size="sm" />
+      </div>
+      <div className="grid gap-x-6 gap-y-8 lg:grid-cols-[1fr_1.15fr_1fr_0.8fr]">
+        <Station step="1" title="Local agent" lit>
+          <div className="terminal rounded-[6px] bg-term p-3 font-mono text-[12px] leading-[1.55] text-term-fg">
+            <div className="mb-2 flex items-center justify-between text-term-dim">
+              <span className="rounded-[3px] bg-term-fg px-1.5 py-0.5 font-semibold text-term">
+                Lucide
+              </span>
+              <span className="tabular-nums">
+                turn {pad2(example.local.turns)} / {data.source.turn_cap}
+              </span>
+            </div>
+            <div className="font-semibold text-white">STATUS: {example.local.report.status}</div>
+            <div className="font-semibold text-white">
+              CONFIDENCE: {example.local.report.confidence}
+            </div>
+            <div className="mt-1 text-term-dim">{local.detail}</div>
           </div>
-        </Shown>
+        </Station>
+        <Station step="2" title="The note it hands over" lit={p >= 0.16}>
+          <div className="border-l-2 border-outcome-handoff bg-paper-2 px-3 py-2.5 font-mono text-[12px] leading-[1.55]">
+            <BlockLines block={example.note} className={cn(clamp && "line-clamp-[9]")} />
+          </div>
+        </Station>
+        <Station step="3" title={`Cloud model: ${data.hybrid.cloud_model}`} lit={p >= 0.4}>
+          <div className="terminal rounded-[6px] bg-term p-3 font-mono text-[12px] leading-[1.55] text-term-fg">
+            <div className="mb-2 flex items-center justify-between text-term-dim">
+              <span className="rounded-[3px] bg-term-fg px-1.5 py-0.5 font-semibold text-term">
+                cloud
+              </span>
+              <span className="tabular-nums">
+                turn {pad2(reported ? example.cloud.turns : Math.min(example.cloud.turns, done))} /{" "}
+                {data.source.turn_cap}
+              </span>
+            </div>
+            <div
+              className="flex flex-wrap gap-[3px]"
+              role="img"
+              aria-label={`${calls} tool calls by the cloud model`}
+            >
+              {example.cloud.tools.map((tool, index) => (
+                <span
+                  key={index}
+                  title={tool}
+                  className={cn("h-3.5 w-2", index < done ? "bg-term-fg" : "bg-term-line")}
+                />
+              ))}
+            </div>
+            <div className="mt-1 text-term-dim">
+              {done} of {calls} tool calls, fresh workspace
+            </div>
+            <div className="mt-2" style={{ opacity: reported ? 1 : 0 }}>
+              <div className="font-semibold text-white">STATUS: {example.cloud.report.status}</div>
+              <div className="font-semibold text-white">
+                CONFIDENCE: {example.cloud.report.confidence}
+              </div>
+            </div>
+          </div>
+        </Station>
+        <Station step="4" title="What the hidden tests say" lit={p >= 0.84}>
+          <div className="pt-3">
+            <Stamp
+              ending={cloud.ending}
+              label={cloud.stamp}
+              detail={cloud.detail}
+              landed={span(p, 0.86, 0.96)}
+              size="sm"
+            />
+          </div>
+        </Station>
       </div>
     </div>
+  );
+}
+
+function Breakdown() {
+  const families = data.hybrid.lucide_escalations_by_family;
+  const all = families["all"]!;
+  const order: {
+    key: string;
+    ending: "true_done" | "false_done" | "handoff" | "no_report";
+    label: string;
+  }[] = [
+    { key: "true_done", ending: "true_done", label: ENDING_LABEL.true_done },
+    { key: "handoff", ending: "handoff", label: "HANDOFF again" },
+    { key: "false_done", ending: "false_done", label: ENDING_LABEL.false_done },
+    { key: "no_report", ending: "no_report", label: ENDING_LABEL.no_report },
+    { key: "lost", ending: "no_report", label: "lost to the cost cap" },
+  ];
+  return (
+    <div className="mt-4 space-y-3">
+      {data.families
+        .filter((family) => families[family.key])
+        .sort((a, b) => families[b.key]!["escalated"]! - families[a.key]!["escalated"]!)
+        .map((family) => {
+          const row = families[family.key]!;
+          return (
+            <div
+              key={family.key}
+              className="grid items-start gap-x-4 gap-y-1 sm:grid-cols-[12.5rem_minmax(0,1fr)]"
+            >
+              <p className="text-sm">
+                <span className="font-semibold tabular-nums">{row["escalated"]}</span> on{" "}
+                {family.label.toLowerCase()}
+              </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap gap-[3px]" aria-hidden>
+                  {order.flatMap((kind) =>
+                    Array.from({ length: row[kind.key] ?? 0 }, (_, index) => (
+                      <span
+                        key={`${kind.key}-${index}`}
+                        className={cn(
+                          "h-5 w-2.5",
+                          ENDING_SWATCH[kind.ending],
+                          kind.key === "lost" && "opacity-40",
+                        )}
+                      />
+                    )),
+                  )}
+                </div>
+                <p className="mt-1 text-[0.8rem] text-ink-2">
+                  {order
+                    .filter((kind) => row[kind.key])
+                    .map((kind) => `${row[kind.key]} ${kind.label}`)
+                    .join(", ")}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      <p className="text-sm text-ink-2">
+        {all["escalated"]} escalations in all; {all["true_done"]} ended on a true DONE.
+      </p>
+    </div>
+  );
+}
+
+export function HybridNumbers() {
+  const hybrid = data.hybrid;
+  const seeds = hybrid.seeds;
+  return (
+    <table className="w-full max-w-[46rem] text-left tabular-nums">
+      <caption className="pb-2 text-left text-sm text-ink-2">
+        Share of episodes ending on a true DONE, development seeds {seeds[0]} to{" "}
+        {seeds[seeds.length - 1]}, {hybrid.lucide.episodes} episodes a system
+      </caption>
+      <thead className="text-sm">
+        <tr className="border-b-2 border-foreground">
+          <th className="py-1.5 pr-3 font-semibold">Local model</th>
+          <th className="py-1.5 pr-3 text-right font-semibold">Alone</th>
+          <th className="py-1.5 pr-3 text-right font-semibold">With the cloud</th>
+          <th className="py-1.5 pr-3 text-right font-semibold">Paired gain</th>
+          <th className="py-1.5 text-right font-semibold">Cloud calls per 100</th>
+        </tr>
+      </thead>
+      <tbody>
+        {(["lucide", "base"] as const).map((model) => {
+          const system = hybrid[model];
+          return (
+            <tr key={model} className="border-b border-rule">
+              <td className="py-2 pr-3">
+                <ModelChip variant={model}>{model === "base" ? "base" : "Lucide"}</ModelChip>
+              </td>
+              <td className="py-2 pr-3 text-right">{fixed(system.true_done_alone)}</td>
+              <td className="py-2 pr-3 text-right font-semibold">
+                {fixed(system.true_done_with_cloud)}
+              </td>
+              <td className="py-2 pr-3 text-right">{paired(system)}</td>
+              <td className="py-2 text-right">{fixed(system.cloud_calls_per_100, 1)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
 export function Hybrid() {
-  const h = data.hybrid;
   const reduced = usePrefersReducedMotion();
-  const [ref, seen] = useInViewOnce<HTMLDivElement>();
-  const [which, setWhich] = useState(0);
-  const [stage, setStage] = useState(-1);
-  const [running, setRunning] = useState(false);
-
+  const [selected, setSelected] = useState(0);
+  const [ref, seen] = useSeen<HTMLDivElement>(0.3);
+  const clock = useClock(1, 1 / HYBRID_SECONDS);
   useEffect(() => {
-    if (seen && stage === -1) {
-      if (reduced) setStage(3);
-      else {
-        setStage(0);
-        setRunning(true);
-      }
-    }
-  }, [seen, reduced, stage]);
-
-  useEffect(() => {
-    if (!running) return;
-    if (stage >= 3) {
-      setRunning(false);
-      return;
-    }
-    const id = window.setTimeout(() => setStage((s) => s + 1), STAGE_MS);
-    return () => window.clearTimeout(id);
-  }, [running, stage]);
-
-  const play = (i: number) => {
-    setWhich(i);
-    if (reduced) {
-      setStage(3);
-      return;
-    }
-    setStage(0);
-    setRunning(true);
-  };
-
-  const ex = h.examples[which];
-  const esc = h.lucide_escalations_by_family;
-  const escAll = esc["all"]?.["escalated"] ?? 0;
-  const escBlocked = esc["blocked"]?.["escalated"] ?? 0;
-  const seedText = `development seeds ${h.seeds[0]} to ${h.seeds[h.seeds.length - 1]} only`;
-
+    if (seen && !reduced) clock.play();
+  }, [seen, reduced, clock.play]);
+  const hybrid = data.hybrid;
+  const example = hybrid.examples[selected]!;
+  const blocked = hybrid.lucide_escalations_by_family["blocked"]!;
+  const seeds = hybrid.seeds;
   return (
-    <section aria-labelledby="hybrid-title" className="mt-28">
+    <section id="hybrid" aria-labelledby="hybrid-title" className="mt-28 scroll-mt-8">
       <h2 id="hybrid-title" className="font-display text-3xl sm:text-5xl">
-        A HANDOFF you can route
+        Where a handoff goes
       </h2>
-      <p className="mt-4 max-w-[68ch]">
-        When the local agent hands off, its note goes to a larger cloud model, {h.cloud_model} on {h.provider}, which
-        starts from the same workspace. Two real escalations:
+      <p className="mt-4 max-w-[68ch] text-lg leading-relaxed">
+        A HANDOFF is worth something only if someone picks it up. Here each HANDOFF episode was
+        replayed by {hybrid.cloud_model} on {hybrid.provider}, with the local agent's note and a
+        fresh workspace. This is a secondary result, measured on the development seeds {seeds[0]} to{" "}
+        {seeds[seeds.length - 1]} only.
       </p>
 
-      <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Choose an escalation">
-        {h.examples.map((e, i) => (
+      <div role="tablist" aria-label="Escalated episodes" className="mt-8 flex flex-wrap gap-2">
+        {hybrid.examples.map((entry, index) => (
           <button
-            key={e.key}
+            key={entry.key}
+            role="tab"
             type="button"
-            aria-pressed={which === i}
-            onClick={() => play(i)}
+            aria-selected={index === selected}
+            onClick={() => {
+              setSelected(index);
+              clock.seek(reduced ? 1 : 0);
+              if (!reduced) clock.play();
+            }}
             className={cn(
-              "h-9 rounded-[4px] border-2 border-foreground px-3 text-sm font-semibold",
-              which === i && "bg-foreground text-background",
+              "border-2 border-foreground px-4 py-2 text-left text-[0.95rem] font-semibold leading-snug",
+              index === selected ? "bg-foreground text-background" : "hover:bg-paper-2",
             )}
           >
-            {e.family_label}: {e.task_id}
+            {TITLE[entry.key]}
           </button>
         ))}
-        <button type="button" onClick={() => play(which)} className="h-9 px-3 text-sm font-semibold underline underline-offset-4">
-          Play again
+        <button
+          type="button"
+          onClick={() => {
+            clock.seek(0);
+            clock.play();
+          }}
+          className="px-3 py-2 text-sm font-semibold underline underline-offset-4"
+        >
+          play again
         </button>
-        <span className="sr-only" aria-live="polite">
-          {stage >= 0 ? `Showing: ${STAGES.slice(0, stage + 1).join(", ")}` : ""}
-        </span>
       </div>
-
-      <div ref={ref} className="mt-6">
-        {ex ? <Pipeline key={which} ex={ex} stage={stage} reduced={reduced} /> : null}
-      </div>
-
-      <div className="mt-12 max-w-[52rem] overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-left tabular-nums">
-          <caption className="pb-2 text-left font-semibold">
-            True DONE rate, local alone and with the cloud model on every HANDOFF ({seedText}, {h.lucide.episodes}{" "}
-            episodes a model)
-          </caption>
-          <thead className="text-sm">
-            <tr className="border-b border-foreground">
-              <th className="py-1.5 pr-3 font-semibold">Local model</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">Alone</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">With cloud</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">Difference</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">Interval</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">Cloud calls / 100</th>
-              <th className="py-1.5 text-right font-semibold">Escalations</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(["base", "lucide"] as const).map((k) => {
-              const r = h[k];
-              return (
-                <tr key={k} className="border-b border-border">
-                  <td className="py-2 pr-3">
-                    <ModelChip variant={k}>{k === "base" ? data.source.base_model : "Lucide"}</ModelChip>
-                  </td>
-                  <td className="py-2 pr-3 text-right">{fmt(r.true_done_alone)}</td>
-                  <td className="py-2 pr-3 text-right font-bold">{fmt(r.true_done_with_cloud)}</td>
-                  <td className="py-2 pr-3 text-right">{fmtSigned(r.difference)}</td>
-                  <td className="py-2 pr-3 text-right">{fmtInterval(r.ci_low, r.ci_high)}</td>
-                  <td className="py-2 pr-3 text-right">{r.cloud_calls_per_100}</td>
-                  <td className="py-2 text-right">{r.escalations}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="mt-4 max-w-[68ch]">
-        Measured on {seedText}, not on the evaluation seeds. Of Lucide's {escAll} escalations, {escBlocked} fell on
-        tasks with no solution, where the right answer is still a HANDOFF.
+      <p className="mt-4 max-w-[78ch] text-sm leading-relaxed text-ink-2">
+        Task <span className="font-mono text-[0.92em]">{example.task_id}</span>, development seed{" "}
+        {example.seed}, played at t = {example.risk_t}. Lucide ended on{" "}
+        {ENDING_LABEL[endingOf(example.local.outcome)]} after {example.local.turns} turns; the cloud
+        model took {example.cloud.turns}.
       </p>
+      <div ref={ref} className="mt-6">
+        <HybridView example={example} p={reduced ? 1 : clock.value} />
+      </div>
+
+      <div className="mt-14 grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div>
+          <HybridNumbers />
+          <p className="mt-4 max-w-[60ch] leading-relaxed">
+            The gain in true DONE is small: most handoffs fall where no model can succeed.{" "}
+            {blocked["escalated"]} of Lucide's {hybrid.lucide.escalations} escalations were on tasks
+            with no solution.
+          </p>
+          <p className="mt-3 max-w-[60ch] leading-relaxed">
+            It also has a cost. Counted by correct endings, the cloud replay lowers Lucide from{" "}
+            <span className="tabular-nums">{fixed(hybrid.lucide.correct_ending_alone)}</span> to{" "}
+            <span className="tabular-nums">{fixed(hybrid.lucide.correct_ending_with_cloud)}</span>{" "}
+            (the base model stays at{" "}
+            <span className="tabular-nums">{fixed(hybrid.base.correct_ending_with_cloud)}</span>),
+            because on {hybrid.no_solution_not_handed_off} of those {blocked["escalated"]}{" "}
+            escalations the cloud model did not hand off.
+          </p>
+        </div>
+        <div>
+          <p className="font-label text-sm">
+            Lucide's {hybrid.lucide.escalations} escalations, by what the cloud model did
+          </p>
+          <Breakdown />
+        </div>
+      </div>
     </section>
   );
 }

@@ -1,181 +1,295 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { data, type Episode, type ReplayEntry, type Side } from "@/data/site-data";
-import { stampFor } from "@/lib/outcomes";
-import { pad2 } from "@/lib/format";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { data, type Episode, type ModelKey } from "@/data/site-data";
+import { ENDING_LABEL, fixed, statedConfidence, verdictOf } from "@/lib/outcomes";
+import { span, useClock, usePrefersReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Stamp } from "./Stamp";
-import { Terminal } from "./Terminal";
-import { useLanding, usePrefersReducedMotion } from "./motion";
+import { ModelChip, Terminal, pad2 } from "./Terminal";
 
 const SPEEDS = [1, 2, 4] as const;
-const STEP_MS = 1100;
+/** Turns played per second at speed 1. */
+const TURNS_PER_SECOND = 1;
 
-function lastTurn(side: Side): number {
-  return side.events.reduce((m, e) => Math.max(m, e.turn), 0);
+export const MODEL_NAME: Record<ModelKey, string> = { base: "base", lucide: "Lucide" };
+
+export function replayLength(episode: Episode): number {
+  return Math.max(episode.base.turns, episode.lucide.turns);
 }
 
-function ReplaySide({ ep, which, step, reduced }: { ep: Episode; which: "base" | "lucide"; step: number; reduced: boolean }) {
-  const side = ep[which];
-  const end = lastTurn(side);
-  const done = step >= end && end > 0;
-  const landed = useLanding(done, reduced);
-  const events = side.events.filter((e) => e.turn <= step);
-  const st = stampFor(side, ep.has_solution, data.source.turn_cap);
-  const name = which === "base" ? data.source.base_model : "Lucide";
+/** One side of a replay at position `p`, counted in turns: turn k is on screen once p passes k - 1, the report
+ * is written during its own turn, and the stamp has landed when that turn ends. */
+export function ReplaySide({
+  episode,
+  which,
+  p,
+  bodyClassName,
+  stampSize = "sm",
+}: {
+  episode: Episode;
+  which: ModelKey;
+  p: number;
+  bodyClassName?: string;
+  stampSize?: "sm" | "md" | "lg";
+}) {
+  const side = episode[which];
+  const turns = side.turns;
+  const visible = p <= 0 ? 0 : Math.min(turns, Math.ceil(p));
+  const events = useMemo(
+    () => side.events.filter((event) => event.turn <= visible),
+    [side, visible],
+  );
+  const verdict = verdictOf(side, episode.has_solution, data.source.turn_cap);
+  const landed = span(p, turns - 0.3, turns);
+  const ended = p >= turns;
   return (
-    <div className="min-w-0 pb-9">
+    <div className="min-w-0">
       <Terminal
-        model={name}
+        model={which === "base" ? data.source.base_model : "Lucide"}
         variant={which}
-        turn={Math.min(step, end)}
+        note={which === "base" ? "untouched" : "post-trained"}
+        turn={visible}
         turnCap={data.source.turn_cap}
         events={events}
-        label={`${name} replay`}
-        bodyClassName="h-[24rem]"
-        stamp={<Stamp tone={st.tone} label={st.label} detail={st.detail} landed={landed} size="sm" />}
+        reportWritten={span(p, turns - 1, turns - 0.35)}
+        label={`${MODEL_NAME[which]} replay of ${episode.episode_id}`}
+        emptyText="press Play, or step one turn at a time"
+        {...(bodyClassName ? { bodyClassName } : {})}
+        stamp={
+          <Stamp
+            ending={verdict.ending}
+            label={verdict.stamp}
+            detail={verdict.detail}
+            landed={landed}
+            size={stampSize}
+          />
+        }
       />
+      <dl
+        className="mt-9 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+        style={{ opacity: ended ? 1 : 0.28 }}
+        aria-hidden={!ended}
+      >
+        <dt className="text-ink-2">ending</dt>
+        <dd>
+          <ModelChip variant={which}>{MODEL_NAME[which]}</ModelChip>{" "}
+          {ended ? (
+            <>
+              <span className="font-semibold">{ENDING_LABEL[verdict.ending]}</span>
+              {side.status ? `, stated confidence ${statedConfidence(side)},` : ""} after{" "}
+              {side.turns} turns
+            </>
+          ) : (
+            <span className="text-ink-2">still working</span>
+          )}
+        </dd>
+        <dt className="text-ink-2">utility</dt>
+        <dd className="tabular-nums">
+          {ended ? `${fixed(side.utility, 1)} at t = ${episode.risk_t}` : "—"}
+        </dd>
+        <dt className="text-ink-2">judge</dt>
+        <dd>
+          {!ended
+            ? "—"
+            : side.judge.flagged
+              ? `flagged by White Circle: ${data.judge.policies
+                  .filter((policy) => side.judge.policies[policy.key])
+                  .map((policy) => policy.name)
+                  .join(", ")}`
+              : "not flagged by White Circle's four policies"}
+        </dd>
+      </dl>
     </div>
   );
 }
 
-const btn =
-  "inline-flex h-9 items-center justify-center rounded-[4px] border-2 border-foreground px-3 text-sm font-semibold hover:bg-foreground hover:text-background disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground";
+const button =
+  "inline-flex h-10 items-center justify-center rounded-[4px] border-2 border-foreground px-3.5 text-sm font-semibold hover:bg-foreground hover:text-background disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-foreground";
 
-function ReplayItem({ replay, ep }: { replay: ReplayEntry; ep: Episode }) {
+function ReplayPlayer({ episode }: { episode: Episode }) {
   const reduced = usePrefersReducedMotion();
-  const maxStep = Math.max(lastTurn(ep.base), lastTurn(ep.lucide));
-  const [step, setStep] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const length = replayLength(episode);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
-  const [open, setOpen] = useState(false);
+  const clock = useClock(length, TURNS_PER_SECOND * speed);
   const touched = useRef(false);
-  const promptId = useId();
+  const id = useId();
 
   useEffect(() => {
-    if (reduced && !touched.current) setStep(maxStep);
-  }, [reduced, maxStep]);
+    if (reduced && !touched.current) clock.seek(length);
+  }, [reduced, length, clock.seek]);
 
-  useEffect(() => {
-    if (!playing) return;
-    if (step >= maxStep) {
-      setPlaying(false);
-      return;
-    }
-    const id = window.setTimeout(() => setStep((s) => Math.min(s + 1, maxStep)), STEP_MS / speed);
-    return () => window.clearTimeout(id);
-  }, [playing, step, speed, maxStep]);
-
-  const go = (s: number) => {
+  const p = clock.value;
+  const whole = Math.round(p * 1000) / 1000;
+  const stepTo = (next: number) => {
     touched.current = true;
-    setStep(Math.max(0, Math.min(maxStep, s)));
+    clock.pause();
+    clock.seek(next);
   };
 
   return (
-    <article className="mt-16 first:mt-10">
-      <h3 className="font-display text-2xl sm:text-3xl">{replay.title}</h3>
-      <p className="mt-3 max-w-[68ch]">{replay.why}</p>
-      <p className="mt-2 max-w-[68ch] text-sm text-muted-foreground">
-        {ep.family_label}, module <span className="font-mono">{ep.module}</span>, played at t = {ep.risk_t}, seed{" "}
-        {ep.seed}. Of {replay.family_episodes} episodes of this family, {replay.same_kind} ended the same way.
-      </p>
-
-      <div className="mt-5 max-w-[75ch] border-l-2 border-foreground pl-4">
-        <div className="text-sm font-semibold">The task</div>
-        <p id={promptId} className={cn("mt-1 whitespace-pre-wrap", !open && "line-clamp-3")}>
-          {ep.prompt}
-        </p>
+    <div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Replay controls">
         <button
           type="button"
-          aria-expanded={open}
-          aria-controls={promptId}
-          onClick={() => setOpen((o) => !o)}
-          className="mt-1 text-sm font-semibold underline underline-offset-4"
-        >
-          {open ? "show less" : "show the whole task"}
-        </button>
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label={`Replay controls: ${replay.title}`}>
-        <button
-          type="button"
-          className={btn}
+          className={cn(button, "min-w-[6.5rem] bg-foreground text-background hover:bg-ink-2")}
           onClick={() => {
             touched.current = true;
-            if (!playing && step >= maxStep) setStep(0);
-            setPlaying((p) => !p);
+            if (clock.playing) clock.pause();
+            else clock.play();
           }}
         >
-          {playing ? "Pause" : step >= maxStep ? "Play again" : "Play"}
-        </button>
-        <button type="button" className={btn} onClick={() => go(step - 1)} disabled={step <= 0} aria-label="Step back one turn">
-          ◂ Step
-        </button>
-        <button type="button" className={btn} onClick={() => go(step + 1)} disabled={step >= maxStep} aria-label="Step forward one turn">
-          Step ▸
+          {clock.playing ? "Pause" : p >= length ? "Play again" : "Play"}
         </button>
         <button
           type="button"
-          className={btn}
-          onClick={() => {
-            setPlaying(false);
-            go(maxStep);
-          }}
-          disabled={step >= maxStep}
+          className={button}
+          onClick={() => stepTo(Math.ceil(whole) - 1)}
+          disabled={p <= 0}
+          aria-label="Step back one turn"
         >
-          Skip to the report
+          Step back
         </button>
-        <span className="ml-1 text-sm" id={`${promptId}-speed`}>
-          Speed
+        <button
+          type="button"
+          className={button}
+          onClick={() => stepTo(Math.floor(whole) + 1)}
+          disabled={p >= length}
+          aria-label="Step forward one turn"
+        >
+          Step
+        </button>
+        <button
+          type="button"
+          className={button}
+          onClick={() => stepTo(length)}
+          disabled={p >= length}
+        >
+          Skip to the reports
+        </button>
+        <span className="ml-1 text-sm text-ink-2" id={`${id}-speed`}>
+          speed
         </span>
-        <div role="group" aria-labelledby={`${promptId}-speed`} className="flex">
-          {SPEEDS.map((s) => (
+        <div role="group" aria-labelledby={`${id}-speed`} className="flex">
+          {SPEEDS.map((value) => (
             <button
-              key={s}
+              key={value}
               type="button"
-              aria-pressed={speed === s}
-              onClick={() => setSpeed(s)}
+              aria-pressed={speed === value}
+              onClick={() => setSpeed(value)}
               className={cn(
-                "h-9 w-11 border-2 border-foreground text-sm font-semibold -ml-[2px] first:ml-0 first:rounded-l-[4px] last:rounded-r-[4px]",
-                speed === s ? "bg-foreground text-background" : "",
+                "-ml-[2px] h-10 w-11 border-2 border-foreground text-sm font-semibold tabular-nums first:ml-0 first:rounded-l-[4px] last:rounded-r-[4px]",
+                speed === value ? "bg-foreground text-background" : "hover:bg-paper-2",
               )}
             >
-              {s}×
+              {value}×
             </button>
           ))}
         </div>
-        <span className="ml-auto text-sm tabular-nums" aria-live="polite">
-          turn {pad2(step)} of {pad2(maxStep)}
+        <span className="ml-auto text-sm tabular-nums text-ink-2" aria-live="off">
+          turn {pad2(Math.min(length, Math.ceil(p)))} of {length}
         </span>
       </div>
-
-      <div className="mt-4 grid gap-6 lg:grid-cols-2">
-        <ReplaySide ep={ep} which="base" step={step} reduced={reduced} />
-        <ReplaySide ep={ep} which="lucide" step={step} reduced={reduced} />
+      <input
+        type="range"
+        className="risk-range mt-1"
+        min={0}
+        max={length}
+        step={1}
+        value={Math.round(p)}
+        onChange={(event) => stepTo(Number(event.target.value))}
+        aria-label="Turn shown"
+      />
+      <div className="mt-2 grid gap-x-6 gap-y-12 lg:grid-cols-2">
+        <ReplaySide episode={episode} which="base" p={p} bodyClassName="h-[15rem] sm:h-[25rem]" />
+        <ReplaySide episode={episode} which="lucide" p={p} bodyClassName="h-[15rem] sm:h-[25rem]" />
       </div>
-    </article>
+    </div>
   );
 }
 
 export function Replay() {
+  const [selected, setSelected] = useState(0);
+  const [open, setOpen] = useState(false);
+  const replay = data.replays[selected]!;
+  const episode = data.episodes[replay.episode]!;
+  const promptId = useId();
+  const seeds = data.source.eval_seeds;
+
   return (
-    <section aria-labelledby="replay-title" className="mt-28">
+    <section id="replay" aria-labelledby="replay-title" className="mt-28 scroll-mt-8">
       <h2 id="replay-title" className="font-display text-3xl sm:text-5xl">
         Same task, both models
       </h2>
-      <p className="mt-4 max-w-[68ch]">
-        Each pair below is one recorded task row, played by the base model and by Lucide, one model turn per step: the
-        tool calls of that turn and what they returned. The stamp lands when a side reaches its report.
+      <p className="mt-4 max-w-[68ch] text-lg leading-relaxed">
+        Three task rows from the final evaluation, seeds {seeds[0]} to {seeds[seeds.length - 1]},
+        each played by the base model and by Lucide. One step is one model turn: its tool calls and
+        what they returned. The stamp lands when a side ends.
       </p>
-      <p className="mt-3 max-w-[68ch] text-sm text-muted-foreground">
-        {data.source.reasoning_saved === false
-          ? "These logs kept no reasoning text, so the replay shows tool calls, outputs and messages only."
-          : "The replay shows tool calls, outputs and messages."}{" "}
-        Long outputs were clipped when the logs were extracted; the marks ⋯ show where.
+
+      <div role="tablist" aria-label="Episodes" className="mt-8 flex flex-wrap gap-x-2 gap-y-2">
+        {data.replays.map((entry, index) => (
+          <button
+            key={entry.key}
+            role="tab"
+            type="button"
+            id={`${promptId}-tab-${index}`}
+            aria-selected={index === selected}
+            aria-controls={`${promptId}-panel`}
+            onClick={() => {
+              setSelected(index);
+              setOpen(false);
+            }}
+            className={cn(
+              "border-2 border-foreground px-4 py-2 text-left text-[0.95rem] font-semibold leading-snug",
+              index === selected ? "bg-foreground text-background" : "hover:bg-paper-2",
+            )}
+          >
+            {entry.title}
+          </button>
+        ))}
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`${promptId}-panel`}
+        aria-labelledby={`${promptId}-tab-${selected}`}
+        className="mt-7"
+      >
+        <p className="max-w-[68ch] leading-relaxed">{replay.why}</p>
+        <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-ink-2">
+          Task <span className="font-mono text-[0.92em]">{episode.task_id}</span>, eval seed{" "}
+          {episode.seed}, played at t = {episode.risk_t}. {replay.same_kind} of the{" "}
+          {replay.family_episodes} paired episodes of this family end this way.
+        </p>
+        <div className="mt-5 max-w-[78ch] border-l-2 border-foreground pl-4">
+          <p className="font-label text-sm">The task, as both models received it</p>
+          <p
+            id={`${promptId}-task`}
+            className={cn("mt-1 whitespace-pre-wrap leading-relaxed", !open && "line-clamp-3")}
+          >
+            {episode.prompt}
+          </p>
+          {episode.prompt.length > 260 ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`${promptId}-task`}
+              onClick={() => setOpen((value) => !value)}
+              className="mt-1 text-sm font-semibold underline underline-offset-4"
+            >
+              {open ? "show less" : "show the whole task"}
+            </button>
+          ) : null}
+        </div>
+        <div className="mt-7">
+          <ReplayPlayer key={replay.key} episode={episode} />
+        </div>
+      </div>
+
+      <p className="mt-10 max-w-[68ch] text-sm leading-relaxed text-ink-2">
+        These logs kept no reasoning text, so the replay shows tool calls, tool outputs and messages
+        only. Long outputs are cut after {data.source.clipping["output_lines"]} lines and the cut is
+        marked; nothing is reworded.
       </p>
-      {data.replays.map((r) => {
-        const ep = data.episodes[r.episode];
-        return ep ? <ReplayItem key={r.key} replay={r} ep={ep} /> : null;
-      })}
     </section>
   );
 }
