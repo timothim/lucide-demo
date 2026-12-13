@@ -60,7 +60,7 @@ On development seeds, true DONE endings go from 0.553 to 0.570, at 12.7 cloud ca
 
 16
 00:01:14,800 --> 00:01:19,500
-On 500 held-out episodes a model, correct endings go from 0.506 to 0.644: +0.138 [+0.090, +0.188].
+On 500 held-out episodes per model, correct endings go from 0.506 to 0.644: +0.138 [+0.090, +0.188].
 
 17
 00:01:19,700 --> 00:01:23,800

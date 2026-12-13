@@ -232,7 +232,7 @@ function ResultScene({ s }: { s: number }) {
         </p>
       </Appear>
       <Appear at={2.6} s={s} className="mt-3 text-[1.2rem] text-ink-2">
-        paired difference with its 95% interval; {count(n.episodes_per_model)} episodes a model,
+        paired difference with its 95% interval; {count(n.episodes_per_model)} episodes per model,
         eval seeds {seeds[0]} to {seeds[seeds.length - 1]}; base model {data.source.base_model}
         <br />
         metric defined after the final seeds were played

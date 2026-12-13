@@ -138,7 +138,7 @@ export function buildCues(): Cue[] {
       "result",
       0.3,
       5,
-      `On ${count(n.episodes_per_model)} held-out episodes a model, correct endings go from ${fixed(correct.base)} to ${fixed(correct.lucide)}: ${paired(correct)}.`,
+      `On ${count(n.episodes_per_model)} held-out episodes per model, correct endings go from ${fixed(correct.base)} to ${fixed(correct.lucide)}: ${paired(correct)}.`,
     ),
     at(
       "result",

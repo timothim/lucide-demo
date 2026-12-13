@@ -144,7 +144,7 @@ export function Hook() {
             and a confidence.
           </p>
           <p className="mt-5 max-w-[58ch] leading-relaxed">
-            On {count(n.episodes_per_model)} held-out episodes a model, endings that are correct
+            On {count(n.episodes_per_model)} held-out episodes per model, endings that are correct
             went from <span className="font-semibold tabular-nums">{fixed(correct.base)}</span> to{" "}
             <span className="font-semibold tabular-nums">{fixed(correct.lucide)}</span>, a paired
             gain of <span className="font-semibold tabular-nums">{paired(correct)}</span>. False

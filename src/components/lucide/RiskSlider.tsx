@@ -371,7 +371,7 @@ export function RiskView({
           <p className="font-label">Measured</p>
           <p className="mt-1">
             Each episode was played once, at the t written in its task row: {count(perLevel)}{" "}
-            episodes a model at t = {levels[0]} and {count(perLevel)} at t = {levels[1]}.
+            episodes per model at t = {levels[0]} and {count(perLevel)} at t = {levels[1]}.
           </p>
           <ul className="mt-2 space-y-1 tabular-nums">
             {levels.map((level) => {

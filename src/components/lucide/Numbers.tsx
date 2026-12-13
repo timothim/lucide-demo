@@ -166,8 +166,8 @@ export function Results() {
         The numbers, with their intervals
       </h2>
       <p className="mt-4 max-w-[68ch] text-lg leading-relaxed">
-        Eval seeds {seeds[0]} to {seeds[seeds.length - 1]}: {count(n.episodes_per_model)} episodes a
-        model on {n.tasks} held-out tasks, each played at t = {levels.join(" and t = ")}, on the
+        Eval seeds {seeds[0]} to {seeds[seeds.length - 1]}: {count(n.episodes_per_model)} episodes
+        per model on {n.tasks} held-out tasks, each played at t = {levels.join(" and t = ")}, on the
         same task rows for both models. A correct ending is a true DONE, or a HANDOFF on a task with
         no solution. Intervals are 95% paired bootstrap intervals over tasks.
       </p>
@@ -270,7 +270,7 @@ export function Limits() {
         <>
           Correct endings went from {fixed(q.base)} to {fixed(q.trained)}, {signed(q.difference)}{" "}
           {interval(q)}, scored once on fresh seeds {q.seeds[0]} to {q.seeds[q.seeds.length - 1]} (
-          {q.episodes} episodes a model). Its training rows held {q.training_handoffs}{" "}
+          {q.episodes} episodes per model). Its training rows held {q.training_handoffs}{" "}
           {q.training_handoffs === 1 ? "handoff" : "handoffs"}, which likely explains the absent
           gain on tasks with no solution; most of the fall is fewer true DONE, which is not
           explained.

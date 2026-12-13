@@ -12,25 +12,25 @@ export const links: Record<"model" | "data" | "writeup" | "code", SiteLink> = {
     label: "The model",
     what: "timothim/lucide-gpt-oss-20b-turns-wc on Hugging Face",
     href: "https://huggingface.co/timothim/lucide-gpt-oss-20b-turns-wc",
-    live: false,
+    live: true,
   },
   data: {
     label: "The evaluation tasks",
     what: "timothim/lucide-eval-tasks on Hugging Face",
     href: "https://huggingface.co/datasets/timothim/lucide-eval-tasks",
-    live: false,
+    live: true,
   },
   writeup: {
     label: "The writeup",
     what: "every number, its interval and its log",
     href: "https://huggingface.co/spaces/timothim/lucide-writeup",
-    live: false,
+    live: true,
   },
   code: {
     label: "The code",
     what: "branch lucide-ft-gpt-oss of timothim/halo on GitHub",
     href: "https://github.com/timothim/halo/tree/lucide-ft-gpt-oss",
-    live: false,
+    live: true,
   },
 };
 
